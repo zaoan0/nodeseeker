@@ -62,5 +62,8 @@ void main() {
     expect(find.text('帖子详情'), findsOneWidget);
     expect(find.text('原帖链接'), findsOneWidget);
     expect(find.text('https://www.nodeseek.com/post/1'), findsOneWidget);
+    expect(find.text('发表评论'), findsOneWidget);
+    expect(find.text('发送'), findsOneWidget);
+    expect(find.text('评论者'), findsOneWidget);
   });
 }

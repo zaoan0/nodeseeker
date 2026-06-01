@@ -2,20 +2,37 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_widget_from_html/flutter_widget_from_html.dart';
 
+import '../core/network/comment_api.dart';
 import '../models/post_comment.dart';
 import '../models/rss_post.dart';
 import '../providers/rss_provider.dart';
 
-class PostDetailScreen extends ConsumerWidget {
+class PostDetailScreen extends ConsumerStatefulWidget {
   const PostDetailScreen({super.key, required this.post});
 
   final RssPost post;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<PostDetailScreen> createState() => _PostDetailScreenState();
+}
+
+class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
+  final TextEditingController _commentController = TextEditingController();
+  bool _isSubmitting = false;
+  String? _submitError;
+  PostComment? _replyTarget;
+
+  @override
+  void dispose() {
+    _commentController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final timeText = _formatDate(post.pubDate);
-    final comments = ref.watch(commentProvider(post.link));
+    final timeText = _formatDate(widget.post.pubDate);
+    final comments = ref.watch(commentProvider(widget.post.link));
 
     return Scaffold(
       appBar: AppBar(title: const Text('帖子详情')),
@@ -23,19 +40,19 @@ class PostDetailScreen extends ConsumerWidget {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            _PostMeta(post: post, timeText: timeText),
+            _PostMeta(post: widget.post, timeText: timeText),
             const SizedBox(height: 12),
             Text(
-              post.title,
+              widget.post.title,
               style: theme.textTheme.headlineSmall?.copyWith(
                 fontWeight: FontWeight.w700,
                 height: 1.25,
               ),
             ),
             const SizedBox(height: 16),
-            if (post.description.isNotEmpty)
+            if (widget.post.description.isNotEmpty)
               HtmlWidget(
-                post.description,
+                widget.post.description,
                 textStyle: theme.textTheme.bodyLarge?.copyWith(height: 1.6),
               )
             else
@@ -46,13 +63,78 @@ class PostDetailScreen extends ConsumerWidget {
                 ),
               ),
             const SizedBox(height: 24),
-            _SourceLink(link: post.link),
+            _SourceLink(link: widget.post.link),
+            const SizedBox(height: 24),
+            _CommentComposer(
+              controller: _commentController,
+              replyTarget: _replyTarget,
+              comments: comments,
+              isSubmitting: _isSubmitting,
+              submitError: _submitError,
+              onPickReplyTarget: _pickReplyTarget,
+              onCancelReply: _cancelReply,
+              onSubmit: _submitComment,
+            ),
             const SizedBox(height: 24),
             _CommentSection(comments: comments),
           ],
         ),
       ),
     );
+  }
+
+  Future<void> _submitComment() async {
+    final content = _commentController.text.trim();
+    if (content.isEmpty) {
+      setState(() => _submitError = '评论内容不能为空');
+      return;
+    }
+
+    setState(() {
+      _isSubmitting = true;
+      _submitError = null;
+    });
+
+    try {
+      final api = await ref.read(commentApiProvider.future);
+      await api.submitComment(
+        postUrl: widget.post.link,
+        content: content,
+        replyToCommentId: _replyTarget?.id,
+      );
+      _commentController.clear();
+      _cancelReply();
+      ref.invalidate(commentProvider(widget.post.link));
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('评论已提交')));
+      }
+    } on CommentSubmitException catch (error) {
+      if (mounted) {
+        setState(() => _submitError = error.message);
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(() => _submitError = error.toString());
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isSubmitting = false);
+      }
+    }
+  }
+
+  void _pickReplyTarget(PostComment comment) {
+    setState(() {
+      _replyTarget = comment;
+    });
+  }
+
+  void _cancelReply() {
+    setState(() {
+      _replyTarget = null;
+    });
   }
 
   String _formatDate(DateTime? dateTime) {
@@ -64,6 +146,157 @@ class PostDetailScreen extends ConsumerWidget {
         '${dateTime.day.toString().padLeft(2, '0')} '
         '${dateTime.hour.toString().padLeft(2, '0')}:'
         '${dateTime.minute.toString().padLeft(2, '0')}';
+  }
+}
+
+class _CommentComposer extends StatelessWidget {
+  const _CommentComposer({
+    required this.controller,
+    required this.replyTarget,
+    required this.comments,
+    required this.isSubmitting,
+    required this.submitError,
+    required this.onPickReplyTarget,
+    required this.onCancelReply,
+    required this.onSubmit,
+  });
+
+  final TextEditingController controller;
+  final PostComment? replyTarget;
+  final AsyncValue<List<PostComment>> comments;
+  final bool isSubmitting;
+  final String? submitError;
+  final ValueChanged<PostComment> onPickReplyTarget;
+  final VoidCallback onCancelReply;
+  final VoidCallback onSubmit;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: theme.colorScheme.outlineVariant),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('发表评论', style: theme.textTheme.titleMedium),
+            const SizedBox(height: 12),
+            if (replyTarget != null) ...[
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '回复：${replyTarget!.author.isNotEmpty ? replyTarget!.author : '匿名用户'}',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: onCancelReply,
+                    child: const Text('取消回复'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+            ],
+            TextField(
+              controller: controller,
+              minLines: 3,
+              maxLines: 8,
+              decoration: const InputDecoration(
+                hintText: '请输入评论内容',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            if (submitError != null) ...[
+              Text(
+                submitError!,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.error,
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: isSubmitting
+                        ? null
+                        : () => _showReplyPicker(context),
+                    child: const Text('选择回复对象'),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                FilledButton(
+                  onPressed: isSubmitting ? null : onSubmit,
+                  child: isSubmitting
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text('发送'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showReplyPicker(BuildContext context) {
+    final commentsList = comments.when(
+      data: (value) => value,
+      error: (error, stackTrace) => const <PostComment>[],
+      loading: () => const <PostComment>[],
+    );
+    if (commentsList.isEmpty) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('暂无可回复的评论')));
+      return;
+    }
+
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) {
+        return SafeArea(
+          child: ListView.separated(
+            shrinkWrap: true,
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            itemCount: commentsList.length,
+            separatorBuilder: (context, index) => const Divider(height: 1),
+            itemBuilder: (context, index) {
+              final comment = commentsList[index];
+              return ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(
+                  comment.author.isNotEmpty ? comment.author : '匿名用户',
+                ),
+                subtitle: Text(
+                  comment.contentHtml.replaceAll(RegExp(r'<[^>]+>'), ' '),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                onTap: () {
+                  Navigator.of(context).pop();
+                  onPickReplyTarget(comment);
+                },
+              );
+            },
+          ),
+        );
+      },
+    );
   }
 }
 
