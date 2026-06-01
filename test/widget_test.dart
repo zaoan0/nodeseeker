@@ -1,3 +1,4 @@
+import 'package:nodeseeker/core/network/sign_in_api.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -34,7 +35,7 @@ void main() {
       ProviderScope(
         overrides: [
           rssFeedProvider.overrideWith((ref) async => fakeFeed),
-          loginCookieProvider.overrideWith((ref) async => false),
+          loginCookieProvider.overrideWith((ref) async => true),
           commentProvider.overrideWith((ref, postUrl) async {
             return const [
               PostComment(
@@ -59,6 +60,7 @@ void main() {
               ),
             ];
           }),
+          signInApiProvider.overrideWith((ref) async => const _FakeSignInApi()),
         ],
         child: const NodeSeekerApp(),
       ),
@@ -72,6 +74,9 @@ void main() {
     expect(find.text('帖子摘要'), findsOneWidget);
     expect(find.text('共 1 条帖子，继续下拉可刷新'), findsOneWidget);
 
+    final signInButton = find.byTooltip('签到');
+    expect(signInButton, findsOneWidget);
+
     final searchButton = find.byTooltip('搜索');
     await tester.tap(searchButton);
     await tester.pumpAndSettle();
@@ -83,4 +88,13 @@ void main() {
 
     expect(find.text('搜索结果'), findsOneWidget);
   });
+}
+
+class _FakeSignInApi implements SignInApi {
+  const _FakeSignInApi();
+
+  @override
+  Future<SignInResult> signIn() async {
+    return const SignInResult(message: '签到成功');
+  }
 }

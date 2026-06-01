@@ -1,6 +1,8 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/network/sign_in_api.dart';
 import '../providers/auth_provider.dart';
 import '../providers/rss_provider.dart';
 import '../screens/login_cookie_sheet.dart';
@@ -8,11 +10,61 @@ import '../screens/post_detail_screen.dart';
 import '../screens/search_screen.dart';
 import '../widgets/post_card.dart';
 
-class HomeScreen extends ConsumerWidget {
+class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends ConsumerState<HomeScreen> {
+  bool _isSigningIn = false;
+
+  Future<void> _signIn() async {
+    setState(() {
+      _isSigningIn = true;
+    });
+
+    try {
+      final api = await ref.read(signInApiProvider.future);
+      final result = await api.signIn();
+      ref.invalidate(loginCookieProvider);
+      if (!mounted) {
+        return;
+      }
+
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(result.message)));
+    } on SignInException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    } on DioException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(error.message ?? '网络请求失败')));
+      }
+    } on Exception catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(error.toString())));
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSigningIn = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final feed = ref.watch(rssFeedProvider);
     final loginCookie = ref.watch(loginCookieProvider);
 
@@ -30,6 +82,23 @@ class HomeScreen extends ConsumerWidget {
             },
             icon: const Icon(Icons.search),
             tooltip: '搜索',
+          ),
+          loginCookie.when(
+            data: (hasCookies) => hasCookies
+                ? IconButton(
+                    onPressed: _isSigningIn ? null : _signIn,
+                    icon: _isSigningIn
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.event_available),
+                    tooltip: '签到',
+                  )
+                : const SizedBox.shrink(),
+            loading: () => const SizedBox.shrink(),
+            error: (error, stackTrace) => const SizedBox.shrink(),
           ),
           loginCookie.when(
             data: (hasCookies) => PopupMenuButton<String>(
