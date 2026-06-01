@@ -29,7 +29,8 @@ class CommentApi {
       throw const CommentSubmitException('评论内容不能为空');
     }
 
-    final pageResponse = await _client.dio.getUri(Uri.parse(postUrl));
+    final pageUri = Uri.parse(postUrl);
+    final pageResponse = await _client.dio.getUri(pageUri);
     final document = html_parser.parse(pageResponse.data as String);
     final form = _commentForm(document);
     if (form == null) {
@@ -43,24 +44,31 @@ class CommentApi {
     }
 
     fields[contentField] = trimmedContent;
-    if (replyToCommentId != null && replyToCommentId.isNotEmpty) {
-      fields['reply_to'] = replyToCommentId;
-    }
+    _applyReplyTarget(fields, replyToCommentId);
 
     final action = form.attributes['action']?.trim() ?? '';
     final method = (form.attributes['method'] ?? 'post').toLowerCase();
     final targetUri = _resolveAction(postUrl, action);
+    final options = Options(
+      contentType: Headers.formUrlEncodedContentType,
+      headers: {
+        'Origin': '${pageUri.scheme}://${pageUri.host}',
+        'Referer': postUrl,
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+    );
 
     if (method == 'get') {
-      await _client.dio.getUri(targetUri.replace(queryParameters: fields));
+      await _client.dio.getUri(
+        targetUri.replace(
+          queryParameters: {...targetUri.queryParameters, ...fields},
+        ),
+        options: options,
+      );
       return;
     }
 
-    await _client.dio.postUri(
-      targetUri,
-      data: FormData.fromMap(fields),
-      options: Options(contentType: Headers.formUrlEncodedContentType),
-    );
+    await _client.dio.postUri(targetUri, data: fields, options: options);
   }
 
   List<PostComment> parseComments(String html) {
@@ -74,25 +82,26 @@ class CommentApi {
   }
 
   Element? _commentForm(Document document) {
-    final forms = document.querySelectorAll('form');
-    for (final form in forms) {
-      final textArea = form.querySelector('textarea');
-      final action = form.attributes['action']?.toLowerCase() ?? '';
-      final id = form.id.toLowerCase();
-      final className = form.className.toLowerCase();
-      if (textArea != null &&
-          (action.contains('comment') ||
-              action.contains('reply') ||
-              id.contains('comment') ||
-              id.contains('reply') ||
-              className.contains('comment') ||
-              className.contains('reply'))) {
+    final selectors = [
+      'form[action*="comment"]',
+      'form[action*="reply"]',
+      'form[id*="comment"]',
+      'form[id*="reply"]',
+      'form[class*="comment"]',
+      'form[class*="reply"]',
+      'form:has(textarea[name="content"])',
+      'form:has(textarea[name="comment"])',
+    ];
+
+    for (final selector in selectors) {
+      final form = document.querySelector(selector);
+      if (form != null && _contentFieldName(form).isNotEmpty) {
         return form;
       }
     }
 
-    for (final form in forms) {
-      if (form.querySelector('textarea') != null) {
+    for (final form in document.querySelectorAll('form')) {
+      if (_contentFieldName(form).isNotEmpty) {
         return form;
       }
     }
@@ -112,6 +121,10 @@ class CommentApi {
       if (type == 'submit' || type == 'button' || type == 'file') {
         continue;
       }
+      if ((type == 'checkbox' || type == 'radio') &&
+          !input.attributes.containsKey('checked')) {
+        continue;
+      }
 
       fields[name] = input.attributes['value'] ?? '';
     }
@@ -123,11 +136,30 @@ class CommentApi {
       }
     }
 
+    for (final select in form.querySelectorAll('select[name]')) {
+      final name = select.attributes['name']?.trim() ?? '';
+      if (name.isEmpty) {
+        continue;
+      }
+
+      final selected = select.querySelector('option[selected]');
+      final option = selected ?? select.querySelector('option');
+      fields[name] = option?.attributes['value'] ?? option?.text.trim() ?? '';
+    }
+
     return fields;
   }
 
   String _contentFieldName(Element form) {
-    final names = ['content', 'comment', 'message', 'body', 'text'];
+    final names = [
+      'content',
+      'comment',
+      'message',
+      'body',
+      'text',
+      'reply_content',
+      'reply',
+    ];
     for (final name in names) {
       final match = form.querySelector('textarea[name="$name"]');
       if (match != null) {
@@ -137,6 +169,45 @@ class CommentApi {
 
     final textarea = form.querySelector('textarea[name]');
     return textarea?.attributes['name']?.trim() ?? '';
+  }
+
+  void _applyReplyTarget(Map<String, String> fields, String? replyToCommentId) {
+    final normalizedId = _normalizeCommentId(replyToCommentId);
+    if (normalizedId.isEmpty) {
+      return;
+    }
+
+    const replyFieldNames = [
+      'reply_to',
+      'reply_id',
+      'comment_id',
+      'parent_id',
+      'parent',
+      'pid',
+      'rid',
+    ];
+
+    var applied = false;
+    for (final name in replyFieldNames) {
+      if (fields.containsKey(name)) {
+        fields[name] = normalizedId;
+        applied = true;
+      }
+    }
+
+    if (!applied) {
+      fields['reply_to'] = normalizedId;
+    }
+  }
+
+  String _normalizeCommentId(String? value) {
+    final raw = value?.trim() ?? '';
+    if (raw.isEmpty) {
+      return '';
+    }
+
+    final number = RegExp(r'\d+').firstMatch(raw)?.group(0);
+    return number ?? raw;
   }
 
   Uri _resolveAction(String postUrl, String action) {
@@ -149,6 +220,9 @@ class CommentApi {
 
   List<Element> _commentCandidates(Document document) {
     final selectors = [
+      '[id^="comment-"]',
+      '[id^="reply-"]',
+      '[class*="comment-item"]',
       '[class*="comment"]',
       '[class*="reply"]',
       '[id*="comment"]',
@@ -174,6 +248,11 @@ class CommentApi {
       return false;
     }
 
+    if (element.localName == 'form' ||
+        element.querySelector('textarea') != null) {
+      return false;
+    }
+
     final className = element.className.toLowerCase();
     final id = element.id.toLowerCase();
     return className.contains('comment') ||
@@ -188,6 +267,7 @@ class CommentApi {
       '[class*="message"]',
       '[class*="markdown"]',
       '[class*="body"]',
+      '[class*="text"]',
       'article',
     ]);
     final author = _firstText(element, const [
@@ -195,16 +275,33 @@ class CommentApi {
       '[class*="username"]',
       '[class*="user"] a',
       'a[href*="user"]',
+      'a[href*="member"]',
     ]);
     final createdAt = _firstDateText(element);
 
     return PostComment(
-      id: element.id,
+      id: _commentId(element),
       author: author,
       contentHtml: content.isNotEmpty ? content : element.innerHtml.trim(),
       floor: _parseFloor(element),
       createdAtText: createdAt,
     );
+  }
+
+  String _commentId(Element element) {
+    final id = element.id.trim();
+    if (id.isNotEmpty) {
+      return id;
+    }
+
+    for (final name in const ['data-id', 'data-comment-id', 'data-reply-id']) {
+      final value = element.attributes[name]?.trim() ?? '';
+      if (value.isNotEmpty) {
+        return value;
+      }
+    }
+
+    return '';
   }
 
   String _firstText(Element element, List<String> selectors) {
