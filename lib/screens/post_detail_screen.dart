@@ -1,17 +1,21 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_widget_from_html/flutter_widget_from_html.dart';
 
+import '../models/post_comment.dart';
 import '../models/rss_post.dart';
+import '../providers/rss_provider.dart';
 
-class PostDetailScreen extends StatelessWidget {
+class PostDetailScreen extends ConsumerWidget {
   const PostDetailScreen({super.key, required this.post});
 
   final RssPost post;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final timeText = _formatDate(post.pubDate);
+    final comments = ref.watch(commentProvider(post.link));
 
     return Scaffold(
       appBar: AppBar(title: const Text('帖子详情')),
@@ -43,6 +47,8 @@ class PostDetailScreen extends StatelessWidget {
               ),
             const SizedBox(height: 24),
             _SourceLink(link: post.link),
+            const SizedBox(height: 24),
+            _CommentSection(comments: comments),
           ],
         ),
       ),
@@ -58,6 +64,125 @@ class PostDetailScreen extends StatelessWidget {
         '${dateTime.day.toString().padLeft(2, '0')} '
         '${dateTime.hour.toString().padLeft(2, '0')}:'
         '${dateTime.minute.toString().padLeft(2, '0')}';
+  }
+}
+
+class _CommentSection extends StatelessWidget {
+  const _CommentSection({required this.comments});
+
+  final AsyncValue<List<PostComment>> comments;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('评论', style: theme.textTheme.titleMedium),
+        const SizedBox(height: 12),
+        comments.when(
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (error, stackTrace) =>
+              _CommentState(message: error.toString()),
+          data: (comments) {
+            if (comments.isEmpty) {
+              return const _CommentState(message: '暂无评论');
+            }
+
+            return Column(
+              children: [
+                for (final comment in comments) ...[
+                  _CommentCard(comment: comment),
+                  const SizedBox(height: 12),
+                ],
+              ],
+            );
+          },
+        ),
+      ],
+    );
+  }
+}
+
+class _CommentCard extends StatelessWidget {
+  const _CommentCard({required this.comment});
+
+  final PostComment comment;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: theme.colorScheme.outlineVariant),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    comment.author.isNotEmpty ? comment.author : '匿名用户',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                if (comment.floor != null)
+                  Text(
+                    '#${comment.floor}',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+              ],
+            ),
+            if (comment.createdAtText.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(
+                comment.createdAtText,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+            const SizedBox(height: 12),
+            HtmlWidget(
+              comment.contentHtml,
+              textStyle: theme.textTheme.bodyMedium?.copyWith(height: 1.55),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _CommentState extends StatelessWidget {
+  const _CommentState({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Text(
+        message,
+        style: theme.textTheme.bodyMedium?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
+      ),
+    );
   }
 }
 

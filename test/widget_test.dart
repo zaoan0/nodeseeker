@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:nodeseeker/main.dart';
+import 'package:nodeseeker/models/post_comment.dart';
 import 'package:nodeseeker/models/rss_feed.dart';
 import 'package:nodeseeker/models/rss_post.dart';
 import 'package:nodeseeker/providers/rss_provider.dart';
@@ -29,7 +30,20 @@ void main() {
 
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [rssFeedProvider.overrideWith((ref) async => fakeFeed)],
+        overrides: [
+          rssFeedProvider.overrideWith((ref) async => fakeFeed),
+          commentProvider.overrideWith((ref, postUrl) async {
+            return const [
+              PostComment(
+                id: 'comment-1',
+                author: '评论者',
+                contentHtml: '<p>评论内容</p>',
+                floor: 1,
+                createdAtText: '刚刚',
+              ),
+            ];
+          }),
+        ],
         child: const NodeSeekerApp(),
       ),
     );
