@@ -111,7 +111,7 @@ class _LoginCookieSheetState extends ConsumerState<LoginCookieSheet> {
       if (mounted) {
         Navigator.of(context).pop(true);
       }
-    } catch (error) {
+    } on Exception catch (error) {
       if (mounted) {
         setState(() => _errorMessage = error.toString());
       }

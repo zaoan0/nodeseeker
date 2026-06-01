@@ -1,11 +1,12 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_widget_from_html/flutter_widget_from_html.dart';
 
 import '../core/network/comment_api.dart';
 import '../models/post_comment.dart';
 import '../models/rss_post.dart';
 import '../providers/rss_provider.dart';
+import '../widgets/nodeseek_html.dart';
 
 class PostDetailScreen extends ConsumerStatefulWidget {
   const PostDetailScreen({super.key, required this.post});
@@ -51,8 +52,9 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
             ),
             const SizedBox(height: 16),
             if (widget.post.description.isNotEmpty)
-              HtmlWidget(
-                widget.post.description,
+              NodeSeekHtml(
+                html: widget.post.description,
+                baseUrl: widget.post.link,
                 textStyle: theme.textTheme.bodyLarge?.copyWith(height: 1.6),
               )
             else
@@ -76,7 +78,7 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
               onSubmit: _submitComment,
             ),
             const SizedBox(height: 24),
-            _CommentSection(comments: comments),
+            _CommentSection(comments: comments, baseUrl: widget.post.link),
           ],
         ),
       ),
@@ -114,7 +116,15 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
       if (mounted) {
         setState(() => _submitError = error.message);
       }
-    } catch (error) {
+    } on DioException catch (error) {
+      if (mounted) {
+        setState(() => _submitError = error.message ?? '网络请求失败');
+      }
+    } on FormatException catch (error) {
+      if (mounted) {
+        setState(() => _submitError = error.message);
+      }
+    } on Exception catch (error) {
       if (mounted) {
         setState(() => _submitError = error.toString());
       }
@@ -168,83 +178,85 @@ class _CommentComposer extends StatelessWidget {
   final String? submitError;
   final ValueChanged<PostComment> onPickReplyTarget;
   final VoidCallback onCancelReply;
-  final VoidCallback onSubmit;
+  final Future<void> Function() onSubmit;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final commentsList = comments.when(
+      data: (value) => value,
+      error: (error, stackTrace) => const <PostComment>[],
+      loading: () => const <PostComment>[],
+    );
 
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: theme.colorScheme.outlineVariant),
-      ),
+    return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('发表评论', style: theme.textTheme.titleMedium),
-            const SizedBox(height: 12),
+            Row(
+              children: [
+                Text(
+                  '发表评论',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const Spacer(),
+                if (commentsList.isNotEmpty)
+                  TextButton.icon(
+                    onPressed: isSubmitting
+                        ? null
+                        : () => _showReplyPicker(context, commentsList),
+                    icon: const Icon(Icons.reply, size: 18),
+                    label: const Text('选择回复'),
+                  ),
+              ],
+            ),
             if (replyTarget != null) ...[
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      '回复：${replyTarget!.author.isNotEmpty ? replyTarget!.author : '匿名用户'}',
-                      style: theme.textTheme.bodySmall,
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: onCancelReply,
-                    child: const Text('取消回复'),
-                  ),
-                ],
-              ),
               const SizedBox(height: 8),
+              InputChip(
+                label: Text(
+                  '回复 ${replyTarget!.author.isEmpty ? replyTarget!.id : replyTarget!.author}',
+                ),
+                onDeleted: isSubmitting ? null : onCancelReply,
+              ),
             ],
+            const SizedBox(height: 12),
             TextField(
               controller: controller,
+              enabled: !isSubmitting,
               minLines: 3,
-              maxLines: 8,
+              maxLines: 6,
               decoration: const InputDecoration(
-                hintText: '请输入评论内容',
+                hintText: '写下你的评论',
                 border: OutlineInputBorder(),
               ),
             ),
-            const SizedBox(height: 12),
             if (submitError != null) ...[
+              const SizedBox(height: 8),
               Text(
                 submitError!,
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.error,
                 ),
               ),
-              const SizedBox(height: 12),
             ],
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: isSubmitting
-                        ? null
-                        : () => _showReplyPicker(context),
-                    child: const Text('选择回复对象'),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                FilledButton(
-                  onPressed: isSubmitting ? null : onSubmit,
-                  child: isSubmitting
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Text('发送'),
-                ),
-              ],
+            const SizedBox(height: 12),
+            Align(
+              alignment: Alignment.centerRight,
+              child: FilledButton.icon(
+                onPressed: isSubmitting ? null : onSubmit,
+                icon: isSubmitting
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.send),
+                label: const Text('发送'),
+              ),
             ),
           ],
         ),
@@ -252,58 +264,49 @@ class _CommentComposer extends StatelessWidget {
     );
   }
 
-  void _showReplyPicker(BuildContext context) {
-    final commentsList = comments.when(
-      data: (value) => value,
-      error: (error, stackTrace) => const <PostComment>[],
-      loading: () => const <PostComment>[],
-    );
-    if (commentsList.isEmpty) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('暂无可回复的评论')));
-      return;
-    }
-
-    showModalBottomSheet<void>(
+  Future<void> _showReplyPicker(
+    BuildContext context,
+    List<PostComment> commentsList,
+  ) async {
+    final selected = await showModalBottomSheet<PostComment>(
       context: context,
-      showDragHandle: true,
-      builder: (context) {
-        return SafeArea(
-          child: ListView.separated(
-            shrinkWrap: true,
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-            itemCount: commentsList.length,
-            separatorBuilder: (context, index) => const Divider(height: 1),
-            itemBuilder: (context, index) {
-              final comment = commentsList[index];
-              return ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(
-                  comment.author.isNotEmpty ? comment.author : '匿名用户',
-                ),
-                subtitle: Text(
-                  comment.contentHtml.replaceAll(RegExp(r'<[^>]+>'), ' '),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                onTap: () {
-                  Navigator.of(context).pop();
-                  onPickReplyTarget(comment);
-                },
-              );
-            },
-          ),
-        );
-      },
+      builder: (context) => SafeArea(
+        child: ListView.separated(
+          shrinkWrap: true,
+          itemCount: commentsList.length,
+          separatorBuilder: (context, index) => const Divider(height: 1),
+          itemBuilder: (context, index) {
+            final comment = commentsList[index];
+            final title = comment.author.isNotEmpty ? comment.author : '匿名用户';
+            final subtitle = comment.contentHtml.replaceAll(
+              RegExp('<[^>]+>'),
+              ' ',
+            );
+            return ListTile(
+              title: Text(title),
+              subtitle: Text(
+                subtitle.trim(),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+              onTap: () => Navigator.of(context).pop(comment),
+            );
+          },
+        ),
+      ),
     );
+
+    if (selected != null) {
+      onPickReplyTarget(selected);
+    }
   }
 }
 
 class _CommentSection extends StatelessWidget {
-  const _CommentSection({required this.comments});
+  const _CommentSection({required this.comments, required this.baseUrl});
 
   final AsyncValue<List<PostComment>> comments;
+  final String baseUrl;
 
   @override
   Widget build(BuildContext context) {
@@ -312,26 +315,40 @@ class _CommentSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('评论', style: theme.textTheme.titleMedium),
+        Text(
+          '评论',
+          style: theme.textTheme.titleMedium?.copyWith(
+            fontWeight: FontWeight.w700,
+          ),
+        ),
         const SizedBox(height: 12),
         comments.when(
-          loading: () => const Center(child: CircularProgressIndicator()),
-          error: (error, stackTrace) =>
-              _CommentState(message: error.toString()),
-          data: (comments) {
-            if (comments.isEmpty) {
-              return const _CommentState(message: '暂无评论');
+          data: (items) {
+            if (items.isEmpty) {
+              return Text(
+                '暂无评论',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              );
             }
 
             return Column(
               children: [
-                for (final comment in comments) ...[
-                  _CommentCard(comment: comment),
-                  const SizedBox(height: 12),
+                for (final comment in items) ...[
+                  _CommentCard(comment: comment, baseUrl: baseUrl),
+                  const SizedBox(height: 8),
                 ],
               ],
             );
           },
+          error: (error, stackTrace) => Text(
+            '评论加载失败：$error',
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.error,
+            ),
+          ),
+          loading: () => const Center(child: CircularProgressIndicator()),
         ),
       ],
     );
@@ -339,22 +356,19 @@ class _CommentSection extends StatelessWidget {
 }
 
 class _CommentCard extends StatelessWidget {
-  const _CommentCard({required this.comment});
+  const _CommentCard({required this.comment, required this.baseUrl});
 
   final PostComment comment;
+  final String baseUrl;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final floorText = comment.floor == null ? '' : '#${comment.floor}';
 
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: theme.colorScheme.outlineVariant),
-      ),
+    return Card(
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -364,14 +378,14 @@ class _CommentCard extends StatelessWidget {
                   child: Text(
                     comment.author.isNotEmpty ? comment.author : '匿名用户',
                     style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w600,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                 ),
-                if (comment.floor != null)
+                if (floorText.isNotEmpty)
                   Text(
-                    '#${comment.floor}',
-                    style: theme.textTheme.labelMedium?.copyWith(
+                    floorText,
+                    style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
                   ),
@@ -381,38 +395,18 @@ class _CommentCard extends StatelessWidget {
               const SizedBox(height: 4),
               Text(
                 comment.createdAtText,
-                style: theme.textTheme.labelSmall?.copyWith(
+                style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
               ),
             ],
-            const SizedBox(height: 12),
-            HtmlWidget(
-              comment.contentHtml,
-              textStyle: theme.textTheme.bodyMedium?.copyWith(height: 1.55),
+            const SizedBox(height: 8),
+            NodeSeekHtml(
+              html: comment.contentHtml,
+              baseUrl: baseUrl,
+              textStyle: theme.textTheme.bodyMedium?.copyWith(height: 1.5),
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _CommentState extends StatelessWidget {
-  const _CommentState({required this.message});
-
-  final String message;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Text(
-        message,
-        style: theme.textTheme.bodyMedium?.copyWith(
-          color: theme.colorScheme.onSurfaceVariant,
         ),
       ),
     );
@@ -427,8 +421,6 @@ class _PostMeta extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
     return Wrap(
       spacing: 8,
       runSpacing: 8,
@@ -438,12 +430,6 @@ class _PostMeta extends StatelessWidget {
           Chip(
             label: Text(post.category),
             visualDensity: VisualDensity.compact,
-            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            backgroundColor: theme.colorScheme.secondaryContainer,
-            labelStyle: theme.textTheme.labelMedium?.copyWith(
-              color: theme.colorScheme.onSecondaryContainer,
-            ),
-            side: BorderSide.none,
           ),
         if (post.author.isNotEmpty)
           _MetaText(icon: Icons.person_outline, text: post.author),
@@ -471,7 +457,7 @@ class _MetaText extends StatelessWidget {
         const SizedBox(width: 4),
         Text(
           text,
-          style: theme.textTheme.labelLarge?.copyWith(
+          style: theme.textTheme.bodySmall?.copyWith(
             color: theme.colorScheme.onSurfaceVariant,
           ),
         ),
@@ -489,15 +475,7 @@ class _SourceLink extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
-    if (link.isEmpty) {
-      return const SizedBox.shrink();
-    }
-
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(12),
-      ),
+    return Card(
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Column(
@@ -505,11 +483,11 @@ class _SourceLink extends StatelessWidget {
           children: [
             Text(
               '原帖链接',
-              style: theme.textTheme.labelLarge?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
               ),
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 8),
             Text(
               link,
               style: theme.textTheme.bodyMedium?.copyWith(
