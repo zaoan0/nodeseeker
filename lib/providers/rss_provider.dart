@@ -3,8 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/network/api_client.dart';
 import '../core/network/comment_api.dart';
 import '../core/network/rss_api.dart';
+import '../core/network/search_api.dart';
 import '../models/post_comment.dart';
 import '../models/rss_feed.dart';
+import '../models/rss_post.dart';
 
 final apiClientProvider = FutureProvider<ApiClient>((ref) async {
   return ApiClient.create();
@@ -31,4 +33,17 @@ final commentProvider = FutureProvider.family<List<PostComment>, String>((
 ) async {
   final api = await ref.watch(commentApiProvider.future);
   return api.fetchComments(postUrl);
+});
+
+final searchApiProvider = FutureProvider<SearchApi>((ref) async {
+  final client = await ref.watch(apiClientProvider.future);
+  return SearchApi(client);
+});
+
+final searchProvider = FutureProvider.family<List<RssPost>, String>((
+  ref,
+  keyword,
+) async {
+  final api = await ref.watch(searchApiProvider.future);
+  return api.searchPosts(keyword);
 });

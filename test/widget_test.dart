@@ -46,6 +46,19 @@ void main() {
               ),
             ];
           }),
+          searchProvider.overrideWith((ref, keyword) async {
+            return const [
+              RssPost(
+                title: '搜索结果',
+                link: 'https://www.nodeseek.com/post/2',
+                guid: '2',
+                description: '<p>搜索摘要</p>',
+                author: '搜索作者',
+                category: 'search',
+                pubDate: null,
+              ),
+            ];
+          }),
         ],
         child: const NodeSeekerApp(),
       ),
@@ -59,14 +72,15 @@ void main() {
     expect(find.text('帖子摘要'), findsOneWidget);
     expect(find.text('共 1 条帖子，继续下拉可刷新'), findsOneWidget);
 
-    final postInkWell = find.ancestor(
-      of: find.text('测试帖子'),
-      matching: find.byType(InkWell),
-    );
-    await tester.tap(postInkWell);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 200));
+    final searchButton = find.byTooltip('搜索');
+    await tester.tap(searchButton);
+    await tester.pumpAndSettle();
 
-    expect(find.text('帖子详情'), findsOneWidget);
+    expect(find.text('搜索'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), '测试');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+
+    expect(find.text('搜索结果'), findsOneWidget);
   });
 }

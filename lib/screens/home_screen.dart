@@ -5,6 +5,7 @@ import '../providers/auth_provider.dart';
 import '../providers/rss_provider.dart';
 import '../screens/login_cookie_sheet.dart';
 import '../screens/post_detail_screen.dart';
+import '../screens/search_screen.dart';
 import '../widgets/post_card.dart';
 
 class HomeScreen extends ConsumerWidget {
@@ -19,6 +20,17 @@ class HomeScreen extends ConsumerWidget {
       appBar: AppBar(
         title: const Text('NodeSeeker'),
         actions: [
+          IconButton(
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (context) => const SearchScreen(),
+                ),
+              );
+            },
+            icon: const Icon(Icons.search),
+            tooltip: '搜索',
+          ),
           loginCookie.when(
             data: (hasCookies) => PopupMenuButton<String>(
               icon: const Icon(Icons.more_vert),
