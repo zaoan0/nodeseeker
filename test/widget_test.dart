@@ -19,7 +19,7 @@ void main() {
           title: '测试帖子',
           link: 'https://www.nodeseek.com/post/1',
           guid: '1',
-          description: '帖子摘要',
+          description: '<p>帖子摘要</p>',
           author: '作者',
           category: 'daily',
           pubDate: null,
@@ -36,8 +36,10 @@ void main() {
 
     await tester.pumpAndSettle();
 
-    expect(find.text('NodeSeeker'), findsOneWidget);
+    expect(find.text('NodeSeek'), findsOneWidget);
     expect(find.text('测试帖子'), findsOneWidget);
     expect(find.text('作者'), findsOneWidget);
+    expect(find.text('帖子摘要'), findsOneWidget);
+    expect(find.text('共 1 条帖子，继续下拉可刷新'), findsOneWidget);
   });
 }

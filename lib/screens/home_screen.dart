@@ -30,15 +30,35 @@ class HomeScreen extends ConsumerWidget {
 
           return RefreshIndicator(
             onRefresh: () => ref.refresh(rssFeedProvider.future),
-            child: ListView.separated(
-              padding: const EdgeInsets.all(12),
+            child: CustomScrollView(
               physics: const AlwaysScrollableScrollPhysics(),
-              itemCount: data.items.length,
-              separatorBuilder: (context, index) => const SizedBox(height: 8),
-              itemBuilder: (context, index) {
-                final post = data.items[index];
-                return PostCard(post: post);
-              },
+              slivers: [
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+                  sliver: SliverToBoxAdapter(
+                    child: Text(
+                      data.title.isNotEmpty ? data.title : '最新帖子',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                  ),
+                ),
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                  sliver: SliverList.separated(
+                    itemCount: data.items.length + 1,
+                    separatorBuilder: (context, index) =>
+                        const SizedBox(height: 8),
+                    itemBuilder: (context, index) {
+                      if (index == data.items.length) {
+                        return _ListFooter(totalCount: data.items.length);
+                      }
+
+                      final post = data.items[index];
+                      return PostCard(post: post, onTap: () {});
+                    },
+                  ),
+                ),
+              ],
             ),
           );
         },
@@ -78,6 +98,29 @@ class _ErrorView extends StatelessWidget {
             const SizedBox(height: 16),
             FilledButton(onPressed: onRetry, child: const Text('重试')),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ListFooter extends StatelessWidget {
+  const _ListFooter({required this.totalCount});
+
+  final int totalCount;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Center(
+        child: Text(
+          '共 $totalCount 条帖子，继续下拉可刷新',
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
         ),
       ),
     );
