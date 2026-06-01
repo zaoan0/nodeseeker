@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'screens/home_screen.dart';
+
 void main() {
   runApp(const ProviderScope(child: NodeSeekerApp()));
 }
@@ -16,7 +18,7 @@ class NodeSeekerApp extends StatelessWidget {
         colorScheme: ColorScheme.fromSeed(seedColor: Colors.blue),
         useMaterial3: true,
       ),
-      home: const Scaffold(body: Center(child: Text('NodeSeeker'))),
+      home: const HomeScreen(),
     );
   }
 }
