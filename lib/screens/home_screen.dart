@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../providers/auth_provider.dart';
 import '../providers/rss_provider.dart';
+import '../screens/login_cookie_sheet.dart';
 import '../screens/post_detail_screen.dart';
 import '../widgets/post_card.dart';
 
@@ -11,9 +13,62 @@ class HomeScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final feed = ref.watch(rssFeedProvider);
+    final loginCookie = ref.watch(loginCookieProvider);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('NodeSeeker')),
+      appBar: AppBar(
+        title: const Text('NodeSeeker'),
+        actions: [
+          loginCookie.when(
+            data: (hasCookies) => PopupMenuButton<String>(
+              icon: const Icon(Icons.more_vert),
+              onSelected: (value) async {
+                if (value == 'login') {
+                  final result = await showModalBottomSheet<bool>(
+                    context: context,
+                    isScrollControlled: true,
+                    builder: (context) => const LoginCookieSheet(),
+                  );
+                  if (result == true) {
+                    ref.invalidate(loginCookieProvider);
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('登录 Cookie 已保存')),
+                      );
+                    }
+                  }
+                } else if (value == 'clear') {
+                  final auth = await ref.read(authRepositoryProvider.future);
+                  await auth.clearLoginCookies();
+                  ref.invalidate(loginCookieProvider);
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('登录 Cookie 已清除')),
+                    );
+                  }
+                }
+              },
+              itemBuilder: (context) => [
+                PopupMenuItem(
+                  value: 'login',
+                  child: Text(hasCookies ? '更新 Cookie' : '导入 Cookie'),
+                ),
+                if (hasCookies)
+                  const PopupMenuItem(value: 'clear', child: Text('清除 Cookie')),
+              ],
+            ),
+            loading: () => const Padding(
+              padding: EdgeInsets.only(right: 16),
+              child: SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            ),
+            error: (error, stackTrace) => const SizedBox.shrink(),
+          ),
+        ],
+      ),
       body: feed.when(
         data: (data) {
           if (data.items.isEmpty) {

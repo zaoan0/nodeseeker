@@ -5,6 +5,7 @@ import 'package:nodeseeker/main.dart';
 import 'package:nodeseeker/models/post_comment.dart';
 import 'package:nodeseeker/models/rss_feed.dart';
 import 'package:nodeseeker/models/rss_post.dart';
+import 'package:nodeseeker/providers/auth_provider.dart';
 import 'package:nodeseeker/providers/rss_provider.dart';
 
 void main() {
@@ -32,6 +33,7 @@ void main() {
       ProviderScope(
         overrides: [
           rssFeedProvider.overrideWith((ref) async => fakeFeed),
+          loginCookieProvider.overrideWith((ref) async => false),
           commentProvider.overrideWith((ref, postUrl) async {
             return const [
               PostComment(
