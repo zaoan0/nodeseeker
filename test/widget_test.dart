@@ -41,5 +41,12 @@ void main() {
     expect(find.text('作者'), findsOneWidget);
     expect(find.text('帖子摘要'), findsOneWidget);
     expect(find.text('共 1 条帖子，继续下拉可刷新'), findsOneWidget);
+
+    await tester.tap(find.text('测试帖子'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('帖子详情'), findsOneWidget);
+    expect(find.text('原帖链接'), findsOneWidget);
+    expect(find.text('https://www.nodeseek.com/post/1'), findsOneWidget);
   });
 }

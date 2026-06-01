@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/rss_provider.dart';
+import '../screens/post_detail_screen.dart';
 import '../widgets/post_card.dart';
 
 class HomeScreen extends ConsumerWidget {
@@ -54,7 +55,17 @@ class HomeScreen extends ConsumerWidget {
                       }
 
                       final post = data.items[index];
-                      return PostCard(post: post, onTap: () {});
+                      return PostCard(
+                        post: post,
+                        onTap: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (context) =>
+                                  PostDetailScreen(post: post),
+                            ),
+                          );
+                        },
+                      );
                     },
                   ),
                 ),
