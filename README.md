@@ -1,5 +1,7 @@
 # NodeSeeker
 
+> **开发记录**　2026 年 6 月 1 日从 Flutter 工程初始化开始，依次实现 RSS、帖子详情、评论、登录、搜索与签到。可查看 [12 条开发提交](https://github.com/zaoan0/nodeseeker/commits/81cd96e79449e828e7d9277ef4bfd7b0c928f8a1/)。12 月 15 日整理发布，补齐工作区中的 WebView、网络层与测试。早期历史保留原时间与说明，改用隐私邮箱，并移除本机工作说明和工具元数据。
+
 NodeSeeker 是面向 Android 优先体验的 NodeSeek 论坛第三方 Flutter 客户端。
 
 ## 当前能力
